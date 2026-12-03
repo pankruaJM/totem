@@ -12,14 +12,18 @@ const CONFIG = {
 
 const HEADERS = [
   'เลขที่', 'เวลาบันทึก', 'วันที่เข้าใช้', 'เวลาเข้า', 'เวลาออก',
-  'ผู้ใหญ่', 'เด็ก', 'รวม', 'ชื่อ-นามสกุล', 'เบอร์โทร', 'ยินยอม PDPA', 'clientId', 'ระยะเวลา', 'ผู้สูงอายุ',
+  'ผู้ใหญ่', 'เด็ก', 'รวม', 'ชื่อ-นามสกุล', 'เบอร์โทร', 'ยินยอม PDPA', 'clientId', 'ระยะเวลา', 'ผู้สูงอายุ', 'วันหยุดนักขัตฤกษ์',
 ];
 
-// ผู้สูงอายุเข้าฟรีวันเสาร์-อาทิตย์ → ไม่บันทึก
+// ผู้สูงอายุ: จันทร์-ศุกร์ ฟรี (ไม่บันทึก) / เสาร์-อาทิตย์ และวันหยุดนักขัตฤกษ์ เสียค่าเข้า (บันทึก)
+// วันหยุดนักขัตฤกษ์: เจ้าหน้าที่ติ๊ก "วันนี้เป็นวันหยุดนักขัตฤกษ์" ในฟอร์มเอง (บันทึกไว้ในคอลัมน์ให้ตรวจย้อนหลังได้)
 function isWeekend_(dateStr) {
   const p = dateStr.split('-').map(Number);
   const w = new Date(p[0], p[1] - 1, p[2]).getDay();
   return w === 0 || w === 6;
+}
+function seniorPaid_(d) {
+  return isWeekend_(d.visitDate) || d.holiday === true;
 }
 
 // รอบเวลา: 10:00–19:00 (10 รอบ) ปิด 20:00
@@ -54,12 +58,13 @@ function doPost(e) {
     }
 
     const now = new Date();
-    const ref = 'TK' + Utilities.formatDate(now, CONFIG.TIMEZONE, 'yyMMdd') + '-' + String(last).padStart(4, '0');
+    const ref = 'TK' + Utilities.formatDate(now, CONFIG.TIMEZONE, 'yyMMdd') + '-' + String(nextSeq_(sheet)).padStart(4, '0');
     // เวลาบันทึก = เวลาของ server (เชื่อถือได้กว่าเครื่องพนักงาน); เวลาออกคำนวณที่นี่ ไม่เชื่อค่าจากหน้าเว็บ
     sheet.appendRow([
       ref, now, d.visitDate, "'" + d.timeIn, "'" + calcOut_(d.timeIn, d.package),
       d.adult, d.child, d.adult + d.child + d.senior,
       clean_(d.fullName), "'" + d.phone, 'ยินยอม', d.clientId, PACKAGES[d.package], d.senior,
+      d.holiday === true && !isWeekend_(d.visitDate) ? 'ใช่' : '',
     ]);
     return json_({ ok: true, ref: ref });
   } catch (ex) {
@@ -90,16 +95,16 @@ function sendDailyReport() {
 
   let body = `สรุปข้อมูลผู้เข้าใช้บริการ Totem Kingdom ประจำวันที่ ${todayStr}\n\n` +
     `จำนวนรายการ: ${rows.length}\nผู้ใหญ่: ${adults} คน\nเด็ก: ${children} คน\n` +
-    `ผู้สูงอายุ: ${seniors} คน (เสาร์-อาทิตย์ฟรี ไม่บันทึก)\nรวม: ${all} คน\n\n`;
+    `ผู้สูงอายุ: ${seniors} คน (บันทึกเฉพาะเสาร์-อาทิตย์/วันหยุดนักขัตฤกษ์ — จ-ศ ฟรี)\nรวม: ${all} คน\n\n`;
 
   const options = { name: 'Totem Kingdom Form' };
   if (rows.length) {
     const outHeaders = ['เลขที่', 'เวลาบันทึก', 'วันที่เข้าใช้', 'รอบเวลาเข้า', 'ระยะเวลา', 'เวลาออก',
-      'ผู้ใหญ่', 'เด็ก', 'ผู้สูงอายุ', 'รวม', 'ชื่อ-นามสกุล', 'เบอร์โทร', 'ยินยอม PDPA'];
+      'ผู้ใหญ่', 'เด็ก', 'ผู้สูงอายุ', 'รวม', 'ชื่อ-นามสกุล', 'เบอร์โทร', 'ยินยอม PDPA', 'วันหยุดนักขัตฤกษ์'];
     const csvRows = [outHeaders].concat(rows.map(r => [
       r[0], Utilities.formatDate(r[1], tz, 'yyyy-MM-dd HH:mm:ss'),
       fmtDate_(r[2], tz), fmtTime_(r[3], tz), r[12] || '', fmtTime_(r[4], tz),
-      r[5], r[6], Number(r[13] || 0), r[7], r[8], String(r[9]), r[10],
+      r[5], r[6], Number(r[13] || 0), r[7], r[8], String(r[9]), r[10], r[14] || '',
     ]));
     const csv = '﻿' + csvRows.map(r => r.map(csvCell_).join(',')).join('\r\n'); // BOM ให้ Excel อ่านภาษาไทยได้
     options.attachments = [Utilities.newBlob(csv, 'text/csv', `totem-kingdom-${todayStr}.csv`)];
@@ -125,6 +130,20 @@ function setupDailyTrigger() {
 }
 
 /* ---------------- helpers ---------------- */
+// เลขที่รายการไม่ซ้ำแม้ลบแถว: จำเลขล่าสุดไว้ใน Script Properties (ครั้งแรกเริ่มต่อจากเลขสูงสุดในชีต)
+function nextSeq_(sheet) {
+  const props = PropertiesService.getScriptProperties();
+  let seq = Number(props.getProperty('lastSeq'));
+  if (!seq) {
+    const last = sheet.getLastRow();
+    const refs = last > 1 ? sheet.getRange(2, 1, last - 1, 1).getValues().flat() : [];
+    seq = refs.reduce((m, r) => Math.max(m, Number((String(r).match(/-(\d+)$/) || [])[1] || 0)), 0);
+  }
+  seq += 1;
+  props.setProperty('lastSeq', String(seq));
+  return seq;
+}
+
 function getSheet_() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   let sh = ss.getSheetByName(CONFIG.SHEET_NAME);
@@ -149,7 +168,7 @@ function validate_(d) {
   d.senior = d.senior == null ? 0 : d.senior;   // หน้าเว็บเวอร์ชันเก่าที่ยังไม่มีช่องผู้สูงอายุ
   const a = Number(d.adult), c = Number(d.child), s = Number(d.senior);
   if (![a, c, s].every(n => Number.isInteger(n) && n >= 0 && n <= 50) || a + c + s < 1) return 'จำนวนตั๋วไม่ถูกต้อง';
-  if (s > 0 && isWeekend_(d.visitDate)) return 'ผู้สูงอายุเข้าฟรีวันเสาร์-อาทิตย์ ไม่ต้องบันทึก';
+  if (s > 0 && !seniorPaid_(d)) return 'ผู้สูงอายุเข้าฟรีวันจันทร์-ศุกร์ ไม่ต้องบันทึก';
   if (!d.fullName || String(d.fullName).trim().length < 3 || String(d.fullName).length > 120) return 'ชื่อไม่ถูกต้อง';
   if (!/^0\d{8,9}$/.test(d.phone || '')) return 'เบอร์โทรไม่ถูกต้อง';
   if (d.consent !== true) return 'ยังไม่ได้รับความยินยอม';

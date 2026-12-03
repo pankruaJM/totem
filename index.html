@@ -43,6 +43,26 @@
   .choice small{color:var(--muted);font-size:12.5px}
   .choice:has(input:checked){border-color:var(--red);background:#fff5f5}
   .outline{margin-top:10px;font-size:14px;font-weight:600;color:var(--green)}
+  .outline:empty,.hint:empty{display:none}
+  .ticket{gap:8px}
+  .stepper{flex:none}
+  .senior-left{display:flex;align-items:center;gap:10px;min-width:0;flex:1}
+  .senior-line b,.holiday-text{white-space:nowrap}
+  .senior-text{min-width:0}
+  #seniorRow .senior-left input{background:#fff}
+  @media (max-width:420px){
+    .stepper button{width:34px;height:34px}
+    .stepper input{width:46px;height:34px}
+  }
+  .senior-left input{width:22px;height:22px;accent-color:var(--red);margin:0;flex:none;cursor:pointer}
+  .senior-left input[hidden]{display:none}
+  .senior-text{margin:0;cursor:pointer;font-size:inherit;color:inherit}
+  #seniorRow .senior-line b{display:inline}
+  .senior-line small{color:var(--muted);font-size:12.5px;margin-left:4px}
+  .holiday-text{display:block;font-size:12.5px;color:var(--ink);font-weight:600}
+  .holiday-text[hidden]{display:none}
+  #seniorRow:has(#holiday:checked){border-color:var(--red);background:#fff5f5}
+  .holiday[hidden]{display:none}
   .ticket{display:flex;align-items:center;justify-content:space-between;border:1px solid #d6d6d6;border-radius:14px;padding:10px 12px;margin-top:8px}
   .ticket b{display:block}
   .ticket small{color:var(--muted)}
@@ -135,7 +155,13 @@
         </div>
       </div>
       <div class="ticket" id="seniorRow">
-        <div><b>ผู้สูงอายุ</b><small id="seniorNote"></small></div>
+        <div class="senior-left">
+          <input type="checkbox" id="holiday" name="holiday">
+          <label for="holiday" class="senior-text">
+            <span class="senior-line"><b>ผู้สูงอายุ</b> <small id="seniorNote"></small></span>
+            <span class="holiday-text" id="holidayText">วันนี้เป็นวันหยุดนักขัตฤกษ์</span>
+          </label>
+        </div>
         <div class="stepper" data-for="senior">
           <button type="button" data-d="-1" aria-label="ลดจำนวนผู้สูงอายุ">−</button>
           <input type="number" id="senior" name="senior" min="0" max="50" value="0" inputmode="numeric" aria-label="จำนวนผู้สูงอายุ">
@@ -215,7 +241,7 @@ function defaultRound(){ const h=new Date().getHours(); return (h>=OPEN_HOUR && 
 function resetDefaults(){
   $("visitDate").value=today(); $("timeIn").value=defaultRound();
   document.querySelectorAll('input[name=package]').forEach(r=>r.checked=false);
-  $("adult").value=1; $("child").value=0; $("senior").value=0; updateSenior(); updateOut(); tick();
+  $("adult").value=1; $("child").value=0; $("senior").value=0; restoreHoliday(); updateSenior(); updateOut(); tick();
 }
 
 function showMsg(type, html){ msg.className="msg show "+type; msg.innerHTML=html; }
@@ -236,22 +262,37 @@ function qty(id){ if(id==="senior" && seniorLocked()) return 0; const n=parseInt
 function totalQty(){ return qty("adult")+qty("child")+qty("senior"); }
 function updateTotal(){ $("total").textContent = "รวม " + totalQty() + " คน"; }
 
-/* ผู้สูงอายุ: เสาร์-อาทิตย์ เข้าฟรี ไม่ต้องบันทึก → ล็อกเป็นสีเทา */
+/* ผู้สูงอายุ: จันทร์-ศุกร์ ฟรี (สีเทา ไม่บันทึก) / เสาร์-อาทิตย์ เสียค่าเข้า (บันทึก)
+   วันหยุดนักขัตฤกษ์ที่ตรงวันธรรมดา: เจ้าหน้าที่ติ๊ก "วันนี้เป็นวันหยุดนักขัตฤกษ์" เพื่อเปิดช่องผู้สูงอายุ */
+const HOLIDAY_KEY="tk_holiday_date";   // จำไว้ว่าวันไหนถูกติ๊กเป็นวันหยุด (รีเฟรชหน้าแล้วไม่ต้องติ๊กใหม่)
 function isWeekend(dateStr){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(dateStr||"")) return false;
   const [y,m,d]=dateStr.split("-").map(Number); const w=new Date(y,m-1,d).getDay();
   return w===0 || w===6;
 }
-function seniorLocked(){ return isWeekend($("visitDate").value); }
+function holidayTicked(){ return $("holiday").checked && !isWeekend($("visitDate").value); }
+function seniorLocked(){ return !isWeekend($("visitDate").value) && !holidayTicked(); }
 function updateSenior(){
-  const lock=seniorLocked();
+  const weekend=isWeekend($("visitDate").value), lock=seniorLocked();
+  $("holiday").hidden = weekend;               // เสาร์-อาทิตย์ เสียค่าเข้าอยู่แล้ว ไม่ต้องติ๊ก
+  $("holidayText").hidden = weekend;
   $("seniorRow").classList.toggle("off",lock);
-  $("seniorRow").querySelectorAll("button,input").forEach(el=>el.disabled=lock);
+  $("seniorRow").querySelectorAll(".stepper button,.stepper input").forEach(el=>el.disabled=lock);
   if(lock) $("senior").value=0;
-  $("seniorNote").textContent = lock ? "เสาร์-อาทิตย์ ฟรี ไม่ต้องบันทึก" : "";
+  $("seniorNote").textContent = lock ? "จ-ศ ฟรี ไม่ต้องบันทึก"
+    : weekend ? "ส-อา เสียค่าเข้า" : "เสียค่าเข้า";
   updateTotal();
 }
-$("visitDate").addEventListener("change",updateSenior);
+function restoreHoliday(){
+  let saved=""; try{ saved=localStorage.getItem(HOLIDAY_KEY)||""; }catch{}
+  $("holiday").checked = saved===$("visitDate").value;
+}
+$("holiday").addEventListener("change",()=>{
+  try{ $("holiday").checked ? localStorage.setItem(HOLIDAY_KEY,$("visitDate").value) : localStorage.removeItem(HOLIDAY_KEY); }catch{}
+  updateSenior();
+});
+$("visitDate").addEventListener("change",()=>{ restoreHoliday(); updateSenior(); });
+
 
 document.querySelectorAll(".stepper").forEach(s=>{
   const input=$(s.dataset.for);
@@ -284,7 +325,7 @@ function payload(){
   return {
     recordedAt:new Date().toISOString(),
     visitDate:$("visitDate").value, timeIn:$("timeIn").value, package:pkg(), timeOut:calcOut($("timeIn").value,pkg()),
-    adult:qty("adult"), child:qty("child"), senior:qty("senior"),
+    adult:qty("adult"), child:qty("child"), senior:qty("senior"), holiday:holidayTicked(),
     fullName:$("fullName").value.trim().replace(/\s+/g," "), phone:cleanPhone($("phone").value),
     consent:true, clientId:currentId()
   };
