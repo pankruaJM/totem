@@ -12,8 +12,15 @@ const CONFIG = {
 
 const HEADERS = [
   'เลขที่', 'เวลาบันทึก', 'วันที่เข้าใช้', 'เวลาเข้า', 'เวลาออก',
-  'ผู้ใหญ่', 'เด็ก', 'รวม', 'ชื่อ-นามสกุล', 'เบอร์โทร', 'ยินยอม PDPA', 'clientId', 'ระยะเวลา',
+  'ผู้ใหญ่', 'เด็ก', 'รวม', 'ชื่อ-นามสกุล', 'เบอร์โทร', 'ยินยอม PDPA', 'clientId', 'ระยะเวลา', 'ผู้สูงอายุ',
 ];
+
+// ผู้สูงอายุเข้าฟรีวันเสาร์-อาทิตย์ → ไม่บันทึก
+function isWeekend_(dateStr) {
+  const p = dateStr.split('-').map(Number);
+  const w = new Date(p[0], p[1] - 1, p[2]).getDay();
+  return w === 0 || w === 6;
+}
 
 // รอบเวลา: 10:00–19:00 (10 รอบ) ปิด 20:00
 const OPEN_HOUR = 10, ROUNDS = 10, CLOSE_HOUR = 20;
@@ -51,8 +58,8 @@ function doPost(e) {
     // เวลาบันทึก = เวลาของ server (เชื่อถือได้กว่าเครื่องพนักงาน); เวลาออกคำนวณที่นี่ ไม่เชื่อค่าจากหน้าเว็บ
     sheet.appendRow([
       ref, now, d.visitDate, "'" + d.timeIn, "'" + calcOut_(d.timeIn, d.package),
-      d.adult, d.child, d.adult + d.child,
-      clean_(d.fullName), "'" + d.phone, 'ยินยอม', d.clientId, PACKAGES[d.package],
+      d.adult, d.child, d.adult + d.child + d.senior,
+      clean_(d.fullName), "'" + d.phone, 'ยินยอม', d.clientId, PACKAGES[d.package], d.senior,
     ]);
     return json_({ ok: true, ref: ref });
   } catch (ex) {
@@ -77,19 +84,22 @@ function sendDailyReport() {
 
   const adults = rows.reduce((s, r) => s + Number(r[5] || 0), 0);
   const children = rows.reduce((s, r) => s + Number(r[6] || 0), 0);
-  const subject = `[Totem Kingdom] สรุปผู้เข้าใช้บริการ ${todayStr} – ${rows.length} รายการ (${adults + children} คน)`;
+  const seniors = rows.reduce((s, r) => s + Number(r[13] || 0), 0);
+  const all = adults + children + seniors;
+  const subject = `[Totem Kingdom] สรุปผู้เข้าใช้บริการ ${todayStr} – ${rows.length} รายการ (${all} คน)`;
 
   let body = `สรุปข้อมูลผู้เข้าใช้บริการ Totem Kingdom ประจำวันที่ ${todayStr}\n\n` +
-    `จำนวนรายการ: ${rows.length}\nผู้ใหญ่: ${adults} คน\nเด็ก: ${children} คน\nรวม: ${adults + children} คน\n\n`;
+    `จำนวนรายการ: ${rows.length}\nผู้ใหญ่: ${adults} คน\nเด็ก: ${children} คน\n` +
+    `ผู้สูงอายุ: ${seniors} คน (เสาร์-อาทิตย์ฟรี ไม่บันทึก)\nรวม: ${all} คน\n\n`;
 
   const options = { name: 'Totem Kingdom Form' };
   if (rows.length) {
     const outHeaders = ['เลขที่', 'เวลาบันทึก', 'วันที่เข้าใช้', 'รอบเวลาเข้า', 'ระยะเวลา', 'เวลาออก',
-      'ผู้ใหญ่', 'เด็ก', 'รวม', 'ชื่อ-นามสกุล', 'เบอร์โทร', 'ยินยอม PDPA'];
+      'ผู้ใหญ่', 'เด็ก', 'ผู้สูงอายุ', 'รวม', 'ชื่อ-นามสกุล', 'เบอร์โทร', 'ยินยอม PDPA'];
     const csvRows = [outHeaders].concat(rows.map(r => [
       r[0], Utilities.formatDate(r[1], tz, 'yyyy-MM-dd HH:mm:ss'),
       fmtDate_(r[2], tz), fmtTime_(r[3], tz), r[12] || '', fmtTime_(r[4], tz),
-      r[5], r[6], r[7], r[8], String(r[9]), r[10],
+      r[5], r[6], Number(r[13] || 0), r[7], r[8], String(r[9]), r[10],
     ]));
     const csv = '﻿' + csvRows.map(r => r.map(csvCell_).join(',')).join('\r\n'); // BOM ให้ Excel อ่านภาษาไทยได้
     options.attachments = [Utilities.newBlob(csv, 'text/csv', `totem-kingdom-${todayStr}.csv`)];
@@ -136,8 +146,10 @@ function validate_(d) {
   const rounds = Array.from({ length: ROUNDS }, (_, i) => hm_(OPEN_HOUR + i));
   if (rounds.indexOf(d.timeIn) === -1) return 'รอบเวลาเข้าไม่ถูกต้อง';
   if (!PACKAGES[d.package]) return 'กรุณาเลือก 2 ชั่วโมง หรือ All day';
-  const a = Number(d.adult), c = Number(d.child);
-  if (!Number.isInteger(a) || !Number.isInteger(c) || a < 0 || c < 0 || a > 50 || c > 50 || a + c < 1) return 'จำนวนตั๋วไม่ถูกต้อง';
+  d.senior = d.senior == null ? 0 : d.senior;   // หน้าเว็บเวอร์ชันเก่าที่ยังไม่มีช่องผู้สูงอายุ
+  const a = Number(d.adult), c = Number(d.child), s = Number(d.senior);
+  if (![a, c, s].every(n => Number.isInteger(n) && n >= 0 && n <= 50) || a + c + s < 1) return 'จำนวนตั๋วไม่ถูกต้อง';
+  if (s > 0 && isWeekend_(d.visitDate)) return 'ผู้สูงอายุเข้าฟรีวันเสาร์-อาทิตย์ ไม่ต้องบันทึก';
   if (!d.fullName || String(d.fullName).trim().length < 3 || String(d.fullName).length > 120) return 'ชื่อไม่ถูกต้อง';
   if (!/^0\d{8,9}$/.test(d.phone || '')) return 'เบอร์โทรไม่ถูกต้อง';
   if (d.consent !== true) return 'ยังไม่ได้รับความยินยอม';
