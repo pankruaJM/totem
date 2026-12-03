@@ -50,6 +50,9 @@
   .stepper button{width:38px;height:38px;border-radius:50%;border:1px solid #d6d6d6;background:#fff;font-size:20px;cursor:pointer;color:var(--ink)}
   .stepper button:active{background:#f0f0f0}
   .stepper input{width:56px;height:38px;text-align:center;border:1px solid #d6d6d6;border-radius:10px;font:inherit;font-size:17px}
+  .ticket.off{background:#f2f2f2;color:#9a9a9a;border-color:#e3e3e3}
+  .ticket.off b{color:#9a9a9a}
+  .ticket.off .stepper button,.ticket.off .stepper input{background:#ececec;color:#b0b0b0;border-color:#e0e0e0;cursor:not-allowed}
   .total{margin-top:8px;font-size:13.5px;color:var(--muted);text-align:right}
   .hint{font-size:12.5px;color:var(--muted);margin-top:4px}
   .err{font-size:12.5px;color:var(--red);margin-top:4px;display:none}
@@ -131,6 +134,14 @@
           <button type="button" data-d="1" aria-label="เพิ่มจำนวนเด็ก">+</button>
         </div>
       </div>
+      <div class="ticket" id="seniorRow">
+        <div><b>ผู้สูงอายุ</b><small id="seniorNote"></small></div>
+        <div class="stepper" data-for="senior">
+          <button type="button" data-d="-1" aria-label="ลดจำนวนผู้สูงอายุ">−</button>
+          <input type="number" id="senior" name="senior" min="0" max="50" value="0" inputmode="numeric" aria-label="จำนวนผู้สูงอายุ">
+          <button type="button" data-d="1" aria-label="เพิ่มจำนวนผู้สูงอายุ">+</button>
+        </div>
+      </div>
       <div class="total" id="total">รวม 1 คน</div>
       <div class="err" id="errQty">ต้องมีอย่างน้อย 1 คน</div>
     </section>
@@ -204,7 +215,7 @@ function defaultRound(){ const h=new Date().getHours(); return (h>=OPEN_HOUR && 
 function resetDefaults(){
   $("visitDate").value=today(); $("timeIn").value=defaultRound();
   document.querySelectorAll('input[name=package]').forEach(r=>r.checked=false);
-  $("adult").value=1; $("child").value=0; updateTotal(); updateOut(); tick();
+  $("adult").value=1; $("child").value=0; $("senior").value=0; updateSenior(); updateOut(); tick();
 }
 
 function showMsg(type, html){ msg.className="msg show "+type; msg.innerHTML=html; }
@@ -221,11 +232,31 @@ window.addEventListener("offline", updateOnline);
 window.addEventListener("beforeunload", e=>{ if (dirty || sending){ e.preventDefault(); e.returnValue=""; } });
 
 /* ---------- จำนวนตั๋ว ---------- */
-function qty(id){ const n=parseInt($(id).value,10); return Number.isFinite(n)&&n>0?Math.min(n,50):0; }
-function updateTotal(){ $("total").textContent = "รวม " + (qty("adult")+qty("child")) + " คน"; }
+function qty(id){ if(id==="senior" && seniorLocked()) return 0; const n=parseInt($(id).value,10); return Number.isFinite(n)&&n>0?Math.min(n,50):0; }
+function totalQty(){ return qty("adult")+qty("child")+qty("senior"); }
+function updateTotal(){ $("total").textContent = "รวม " + totalQty() + " คน"; }
+
+/* ผู้สูงอายุ: เสาร์-อาทิตย์ เข้าฟรี ไม่ต้องบันทึก → ล็อกเป็นสีเทา */
+function isWeekend(dateStr){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(dateStr||"")) return false;
+  const [y,m,d]=dateStr.split("-").map(Number); const w=new Date(y,m-1,d).getDay();
+  return w===0 || w===6;
+}
+function seniorLocked(){ return isWeekend($("visitDate").value); }
+function updateSenior(){
+  const lock=seniorLocked();
+  $("seniorRow").classList.toggle("off",lock);
+  $("seniorRow").querySelectorAll("button,input").forEach(el=>el.disabled=lock);
+  if(lock) $("senior").value=0;
+  $("seniorNote").textContent = lock ? "เสาร์-อาทิตย์ ฟรี ไม่ต้องบันทึก" : "";
+  updateTotal();
+}
+$("visitDate").addEventListener("change",updateSenior);
+
 document.querySelectorAll(".stepper").forEach(s=>{
   const input=$(s.dataset.for);
   s.querySelectorAll("button").forEach(b=>b.addEventListener("click",()=>{
+    if(input.disabled) return;
     input.value=Math.max(0,Math.min(50,qty(s.dataset.for)+Number(b.dataset.d))); updateTotal(); dirty=true;
   }));
   input.addEventListener("input",updateTotal);
@@ -243,7 +274,7 @@ function validate(){
   $("visitDate").classList.toggle("bad", !$("visitDate").value); if(!$("visitDate").value) ok=false;
   flag($("timeIn"),"errTimeIn", !$("timeIn").value);
   flag(document.querySelector(".choices"),"errPkg", !pkg());
-  flag(null,"errQty", qty("adult")+qty("child")===0);
+  flag(null,"errQty", totalQty()===0);
   flag($("fullName"),"errName", $("fullName").value.trim().split(/\s+/).length<2);
   flag($("phone"),"errPhone", !/^0\d{8,9}$/.test(cleanPhone($("phone").value)));
   flag(null,"errConsent", !$("consent").checked);
@@ -253,7 +284,7 @@ function payload(){
   return {
     recordedAt:new Date().toISOString(),
     visitDate:$("visitDate").value, timeIn:$("timeIn").value, package:pkg(), timeOut:calcOut($("timeIn").value,pkg()),
-    adult:qty("adult"), child:qty("child"),
+    adult:qty("adult"), child:qty("child"), senior:qty("senior"),
     fullName:$("fullName").value.trim().replace(/\s+/g," "), phone:cleanPhone($("phone").value),
     consent:true, clientId:currentId()
   };
@@ -282,7 +313,7 @@ form.addEventListener("submit", async e=>{
     const out=await res.json();
     if(!out.ok) throw new Error(out.error||"server");
     dirty=false; pendingId=null;
-    showMsg("ok",`✅ บันทึกแล้ว: ${escapeHtml(data.fullName)} (ผู้ใหญ่ ${data.adult} / เด็ก ${data.child}) เลขที่ ${escapeHtml(out.ref||"-")}`);
+    showMsg("ok",`✅ บันทึกแล้ว: ${escapeHtml(data.fullName)} (ผู้ใหญ่ ${data.adult} / เด็ก ${data.child} / ผู้สูงอายุ ${data.senior}) เลขที่ ${escapeHtml(out.ref||"-")}`);
     form.reset(); resetDefaults();
   }catch(err){
     const offline=!navigator.onLine || err.name==="AbortError" || err instanceof TypeError;
@@ -297,7 +328,7 @@ form.addEventListener("submit", async e=>{
 /* ---------- คัดลอก (สำรองกรณีระบบใช้ไม่ได้) ---------- */
 $("copyBtn").addEventListener("click", async ()=>{
   const d=payload();
-  const text=`Totem Kingdom\nบันทึกเมื่อ: ${stampText(new Date(d.recordedAt))}\nวันที่: ${d.visitDate}\nรอบเข้า: ${d.timeIn||"-"}  ${d.package==="ALLDAY"?"All day":d.package==="2H"?"2 ชั่วโมง":"-"}  เวลาออก: ${d.timeOut||"-"}\nผู้ใหญ่: ${d.adult}  เด็ก: ${d.child}\nชื่อ: ${d.fullName}\nโทร: ${d.phone}`;
+  const text=`Totem Kingdom\nบันทึกเมื่อ: ${stampText(new Date(d.recordedAt))}\nวันที่: ${d.visitDate}\nรอบเข้า: ${d.timeIn||"-"}  ${d.package==="ALLDAY"?"All day":d.package==="2H"?"2 ชั่วโมง":"-"}  เวลาออก: ${d.timeOut||"-"}\nผู้ใหญ่: ${d.adult}  เด็ก: ${d.child}  ผู้สูงอายุ: ${d.senior}\nชื่อ: ${d.fullName}\nโทร: ${d.phone}`;
   try{ await navigator.clipboard.writeText(text); showMsg("ok","คัดลอกแล้ว"); }
   catch{ showMsg("error","คัดลอกไม่ได้ในเบราว์เซอร์นี้"); }
 });
