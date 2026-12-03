@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Totem Kingdom – บันทึกผู้เข้าใช้บริการ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --red:#d71920; --red-dark:#b3141a; --green:#2f8f5b;
+    --ink:#222; --muted:#6b6b6b; --line:#e3e3e3; --bg:#f6f6f7; --card:#fff;
+    --warn-bg:#fff4e5; --warn-ink:#8a4b00; --err-bg:#fdecec; --err-ink:#a1161c; --ok-bg:#e9f7ef; --ok-ink:#1e6b42;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:"Noto Sans Thai","Segoe UI",Tahoma,sans-serif;font-size:15px;line-height:1.5}
+  .wrap{max-width:640px;margin:0 auto;padding:16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px}
+  header.brand{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:14px;border-bottom:1px solid var(--line)}
+  header.brand img.totem{height:48px}
+  header.brand img.jm{height:52px;width:52px}
+  .title{text-align:center;padding:14px 0 16px;border-bottom:1px solid var(--line)}
+  .title h1{font-size:19px;margin:0 0 4px}
+  .title p{margin:0;color:var(--muted);font-size:13px}
+  section{padding:16px 0;border-bottom:1px solid var(--line)}
+  section:last-of-type{border-bottom:0}
+  h2{font-size:16px;margin:0 0 10px}
+  label{display:block;font-size:13.5px;color:#444;margin:10px 0 4px}
+  .req::after{content:" *";color:var(--red)}
+  input[type=text],input[type=tel],input[type=date],input[type=time]{
+    width:100%;height:42px;border:1px solid #d6d6d6;border-radius:21px;padding:0 16px;font:inherit;background:#fff;color:var(--ink)}
+  input:focus{outline:2px solid #f3b6b8;border-color:var(--red)}
+  input.bad{border-color:var(--red);background:#fff8f8}
+  .row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  select{width:100%;height:42px;border:1px solid #d6d6d6;border-radius:21px;padding:0 16px;font:inherit;background:#fff;color:var(--ink)}
+  select.bad{border-color:var(--red);background:#fff8f8}
+  .stamp{height:42px;border:1px dashed #d6d6d6;border-radius:21px;padding:0 16px;display:flex;align-items:center;background:#fafafa;color:#444;font-variant-numeric:tabular-nums}
+  .choices{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .choices.bad .choice{border-color:var(--red)}
+  .choice{display:flex;gap:10px;align-items:center;border:1px solid #d6d6d6;border-radius:14px;padding:12px;margin:0;cursor:pointer;color:var(--ink)}
+  .choice input{width:18px;height:18px;accent-color:var(--red);margin:0}
+  .choice b{display:block;font-size:15px}
+  .choice small{color:var(--muted);font-size:12.5px}
+  .choice:has(input:checked){border-color:var(--red);background:#fff5f5}
+  .outline{margin-top:10px;font-size:14px;font-weight:600;color:var(--green)}
+  .ticket{display:flex;align-items:center;justify-content:space-between;border:1px solid #d6d6d6;border-radius:14px;padding:10px 12px;margin-top:8px}
+  .ticket b{display:block}
+  .ticket small{color:var(--muted)}
+  .stepper{display:flex;align-items:center;gap:6px}
+  .stepper button{width:38px;height:38px;border-radius:50%;border:1px solid #d6d6d6;background:#fff;font-size:20px;cursor:pointer;color:var(--ink)}
+  .stepper button:active{background:#f0f0f0}
+  .stepper input{width:56px;height:38px;text-align:center;border:1px solid #d6d6d6;border-radius:10px;font:inherit;font-size:17px}
+  .total{margin-top:8px;font-size:13.5px;color:var(--muted);text-align:right}
+  .hint{font-size:12.5px;color:var(--muted);margin-top:4px}
+  .err{font-size:12.5px;color:var(--red);margin-top:4px;display:none}
+  .err.show{display:block}
+  .consent{display:flex;gap:10px;align-items:flex-start;font-size:13px;color:#444;margin-top:12px}
+  .consent input{margin-top:4px;width:18px;height:18px;accent-color:var(--red)}
+  .actions{display:grid;gap:8px;margin-top:16px}
+  .btn{height:46px;border-radius:23px;border:0;font:inherit;font-weight:700;font-size:16px;cursor:pointer}
+  .btn.primary{background:var(--red);color:#fff}
+  .btn.primary:hover{background:var(--red-dark)}
+  .btn.primary:disabled{background:#d9a5a7;cursor:not-allowed}
+  .btn.ghost{background:#efefef;color:#555;font-weight:600;font-size:14px;height:40px}
+  .banner{position:sticky;top:0;z-index:10;display:none;padding:12px 16px;font-size:14px;font-weight:600;text-align:center}
+  .banner.show{display:block}
+  .banner.offline{background:var(--warn-bg);color:var(--warn-ink);border-bottom:2px solid #f0b35c}
+  .msg{display:none;margin-top:12px;padding:12px 14px;border-radius:12px;font-size:14px}
+  .msg.show{display:block}
+  .msg.ok{background:var(--ok-bg);color:var(--ok-ink)}
+  .msg.error{background:var(--err-bg);color:var(--err-ink)}
+  .msg.warn{background:var(--warn-bg);color:var(--warn-ink)}
+  footer{text-align:center;color:var(--muted);font-size:12px;margin-top:14px}
+  @media (max-width:420px){.row{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+
+<div id="offlineBanner" class="banner offline" role="alert">
+  ⚠️ ไม่มีสัญญาณอินเทอร์เน็ต — ข้อมูลยังส่งไม่ได้ กรุณาอย่าปิดหน้านี้ รอให้เน็ตกลับมาแล้วกด “บันทึกข้อมูล” อีกครั้ง
+</div>
+
+<div class="wrap">
+  <form id="form" class="card" novalidate>
+    <header class="brand">
+      <img class="totem" src="assets/totem-logo.svg" alt="Totem Kingdom">
+      <img class="jm" src="assets/jaymart-logo.png" alt="Jaymart Insurance">
+    </header>
+
+    <div class="title">
+      <h1>แบบฟอร์มบันทึกข้อมูลผู้เข้าใช้บริการ</h1>
+      <p>สำหรับพนักงานบันทึกข้อมูลเพื่อประกอบการจัดทำประกันอุบัติเหตุ</p>
+    </div>
+
+    <section>
+      <h2>1. ข้อมูลการเข้าใช้บริการ</h2>
+      <label>เวลาบันทึก (อัตโนมัติ)</label>
+      <div class="stamp" id="stamp">–</div>
+
+      <label for="visitDate" class="req">วันที่เข้าใช้บริการ</label>
+      <input type="date" id="visitDate" name="visitDate" required>
+
+      <label for="timeIn" class="req">รอบเวลาเข้า</label>
+      <select id="timeIn" name="timeIn" required></select>
+      <div class="err" id="errTimeIn">กรุณาเลือกรอบเวลาเข้า</div>
+
+      <label class="req">ระยะเวลาใช้บริการ</label>
+      <div class="choices" role="radiogroup">
+        <label class="choice"><input type="radio" name="package" value="2H"><span><b>2 ชั่วโมง</b><small id="out2h">ออก –</small></span></label>
+        <label class="choice"><input type="radio" name="package" value="ALLDAY"><span><b>All day</b><small>ออก 20:00 (ปิด)</small></span></label>
+      </div>
+      <div class="err" id="errPkg">กรุณาเลือก 2 ชั่วโมง หรือ All day</div>
+      <div class="outline" id="outLine"></div>
+    </section>
+
+    <section>
+      <h2>2. ประเภทตั๋วและจำนวน</h2>
+      <div class="ticket">
+        <div><b>ผู้ใหญ่</b></div>
+        <div class="stepper" data-for="adult">
+          <button type="button" data-d="-1" aria-label="ลดจำนวนผู้ใหญ่">−</button>
+          <input type="number" id="adult" name="adult" min="0" max="50" value="1" inputmode="numeric" aria-label="จำนวนผู้ใหญ่">
+          <button type="button" data-d="1" aria-label="เพิ่มจำนวนผู้ใหญ่">+</button>
+        </div>
+      </div>
+      <div class="ticket">
+        <div><b>เด็ก</b></div>
+        <div class="stepper" data-for="child">
+          <button type="button" data-d="-1" aria-label="ลดจำนวนเด็ก">−</button>
+          <input type="number" id="child" name="child" min="0" max="50" value="0" inputmode="numeric" aria-label="จำนวนเด็ก">
+          <button type="button" data-d="1" aria-label="เพิ่มจำนวนเด็ก">+</button>
+        </div>
+      </div>
+      <div class="total" id="total">รวม 1 คน</div>
+      <div class="err" id="errQty">ต้องมีอย่างน้อย 1 คน</div>
+    </section>
+
+    <section>
+      <h2>3. ข้อมูลผู้ได้รับความคุ้มครอง</h2>
+      <label for="fullName" class="req">ชื่อ-นามสกุล</label>
+      <input type="text" id="fullName" name="fullName" placeholder="กรอกชื่อ-นามสกุล" autocomplete="off" required maxlength="120">
+      <div class="err" id="errName">กรุณากรอกชื่อและนามสกุล</div>
+
+      <label for="phone" class="req">เบอร์โทรศัพท์</label>
+      <input type="tel" id="phone" name="phone" placeholder="เช่น 0812345678" inputmode="numeric" autocomplete="off" required maxlength="12">
+      <div class="err" id="errPhone">เบอร์โทรไม่ถูกต้อง (ขึ้นต้นด้วย 0 และมี 9–10 หลัก)</div>
+
+      <label class="consent">
+        <input type="checkbox" id="consent" name="consent" required>
+        <span>ผู้ใช้บริการรับทราบและยินยอมให้เก็บชื่อและเบอร์โทรศัพท์ เพื่อใช้จัดทำและให้บริการประกันอุบัติเหตุ โดย Jaymart Insurance</span>
+      </label>
+      <div class="err" id="errConsent">กรุณาขอความยินยอมจากผู้ใช้บริการก่อนบันทึก</div>
+
+      <div class="actions">
+        <button type="submit" class="btn primary" id="saveBtn">บันทึกข้อมูล</button>
+        <button type="button" class="btn ghost" id="copyBtn">คัดลอกข้อมูลที่กรอก</button>
+      </div>
+      <div class="msg" id="msg" role="status" aria-live="polite"></div>
+    </section>
+  </form>
+  <footer>ข้อมูลถูกส่งเข้าระบบทันทีเมื่อกดบันทึก และสรุปส่งทางอีเมลทุกวัน เวลา 20:00 น.</footer>
+</div>
+
+<script>
+/* ===== ตั้งค่า: วาง URL ของ Google Apps Script Web App ที่ได้ตอน Deploy ===== */
+const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbygIpEmqP2-vxJWfOASskg7wrqJfywV6A8uM4RF4uB24RS-DAe4RMv6rQwA0aCIvwY3sg/exec";
+const TIMEOUT_MS = 15000;
+/* ======================================================================== */
+
+const $ = id => document.getElementById(id);
+const form = $("form"), msg = $("msg"), saveBtn = $("saveBtn"), banner = $("offlineBanner");
+let dirty = false, sending = false;
+
+function today(){ const d=new Date(); return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10); }
+function nowHM(){ const d=new Date(); return String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0"); }
+/* ---------- รอบเวลา: เปิด 10:00 รอบละชั่วโมง 10 รอบ ปิด 20:00 ---------- */
+const OPEN_HOUR = 10, ROUNDS = 10, CLOSE_HOUR = 20;
+const hm = h => String(h).padStart(2,"0")+":00";
+(function fillRounds(){
+  const sel=$("timeIn");
+  sel.innerHTML='<option value="">เลือกรอบเวลาเข้า</option>' +
+    Array.from({length:ROUNDS},(_,i)=>`<option value="${hm(OPEN_HOUR+i)}">รอบ ${i+1} — ${hm(OPEN_HOUR+i)} น.</option>`).join("");
+})();
+function pkg(){ const r=document.querySelector('input[name=package]:checked'); return r?r.value:""; }
+function calcOut(timeIn, p){
+  if(!timeIn || !p) return "";
+  if(p==="ALLDAY") return hm(CLOSE_HOUR);
+  return hm(Math.min(parseInt(timeIn,10)+2, CLOSE_HOUR));   // ไม่เกินเวลาปิด
+}
+function updateOut(){
+  const tin=$("timeIn").value, p=pkg(), out=calcOut(tin,p);
+  $("out2h").textContent = tin ? "ออก "+calcOut(tin,"2H") + (parseInt(tin,10)+2>CLOSE_HOUR?" (ปิด)":"") : "ออก –";
+  $("outLine").textContent = out ? `เวลาออก: ${out} น.` : "";
+}
+$("timeIn").addEventListener("change",updateOut);
+document.querySelectorAll('input[name=package]').forEach(r=>r.addEventListener("change",updateOut));
+
+/* ---------- เวลาบันทึกอัตโนมัติ ---------- */
+function stampText(d){ return d.toLocaleString("th-TH",{dateStyle:"medium",timeStyle:"medium"}); }
+function tick(){ $("stamp").textContent = stampText(new Date()); }
+setInterval(tick,1000);
+
+function defaultRound(){ const h=new Date().getHours(); return (h>=OPEN_HOUR && h<OPEN_HOUR+ROUNDS) ? hm(h) : ""; }
+function resetDefaults(){
+  $("visitDate").value=today(); $("timeIn").value=defaultRound();
+  document.querySelectorAll('input[name=package]').forEach(r=>r.checked=false);
+  $("adult").value=1; $("child").value=0; updateTotal(); updateOut(); tick();
+}
+
+function showMsg(type, html){ msg.className="msg show "+type; msg.innerHTML=html; }
+function hideMsg(){ msg.className="msg"; msg.innerHTML=""; }
+
+/* ---------- เตือนเมื่อเน็ตหลุด ---------- */
+function updateOnline(){
+  const off = !navigator.onLine;
+  banner.classList.toggle("show", off);
+  if (!off && msg.classList.contains("warn")) hideMsg();
+}
+window.addEventListener("online", ()=>{ updateOnline(); if (dirty) showMsg("ok","✅ อินเทอร์เน็ตกลับมาแล้ว กด “บันทึกข้อมูล” ได้เลย"); });
+window.addEventListener("offline", updateOnline);
+window.addEventListener("beforeunload", e=>{ if (dirty || sending){ e.preventDefault(); e.returnValue=""; } });
+
+/* ---------- จำนวนตั๋ว ---------- */
+function qty(id){ const n=parseInt($(id).value,10); return Number.isFinite(n)&&n>0?Math.min(n,50):0; }
+function updateTotal(){ $("total").textContent = "รวม " + (qty("adult")+qty("child")) + " คน"; }
+document.querySelectorAll(".stepper").forEach(s=>{
+  const input=$(s.dataset.for);
+  s.querySelectorAll("button").forEach(b=>b.addEventListener("click",()=>{
+    input.value=Math.max(0,Math.min(50,qty(s.dataset.for)+Number(b.dataset.d))); updateTotal(); dirty=true;
+  }));
+  input.addEventListener("input",updateTotal);
+});
+form.addEventListener("input",()=>{ dirty=true; });
+// เมื่อแก้ช่องที่ผิดแล้ว ให้ข้อความสีแดงหายทันที
+form.addEventListener("change",()=>{ if(document.querySelector(".err.show")) validate(); });
+form.addEventListener("input",()=>{ if(document.querySelector(".err.show")) validate(); });
+
+/* ---------- ตรวจข้อมูล ---------- */
+function cleanPhone(v){ return v.replace(/[\s-]/g,""); }
+function validate(){
+  let ok=true;
+  const flag=(el,errId,bad)=>{ if(el) el.classList.toggle("bad",bad); $(errId).classList.toggle("show",bad); if(bad) ok=false; };
+  $("visitDate").classList.toggle("bad", !$("visitDate").value); if(!$("visitDate").value) ok=false;
+  flag($("timeIn"),"errTimeIn", !$("timeIn").value);
+  flag(document.querySelector(".choices"),"errPkg", !pkg());
+  flag(null,"errQty", qty("adult")+qty("child")===0);
+  flag($("fullName"),"errName", $("fullName").value.trim().split(/\s+/).length<2);
+  flag($("phone"),"errPhone", !/^0\d{8,9}$/.test(cleanPhone($("phone").value)));
+  flag(null,"errConsent", !$("consent").checked);
+  return ok;
+}
+function payload(){
+  return {
+    recordedAt:new Date().toISOString(),
+    visitDate:$("visitDate").value, timeIn:$("timeIn").value, package:pkg(), timeOut:calcOut($("timeIn").value,pkg()),
+    adult:qty("adult"), child:qty("child"),
+    fullName:$("fullName").value.trim().replace(/\s+/g," "), phone:cleanPhone($("phone").value),
+    consent:true, clientId:currentId()
+  };
+}
+// ใช้ ID เดิมจนกว่าจะบันทึกสำเร็จ — ถ้ากดซ้ำหลังเน็ตหลุด server จะไม่บันทึกซ้ำ
+let pendingId=null;
+function currentId(){
+  if(!pendingId) pendingId = crypto.randomUUID ? crypto.randomUUID() : String(Date.now())+Math.random().toString(36).slice(2);
+  return pendingId;
+}
+
+/* ---------- บันทึก ---------- */
+form.addEventListener("submit", async e=>{
+  e.preventDefault(); hideMsg();
+  if (!validate()){ showMsg("error","กรุณาตรวจสอบช่องที่มีกรอบสีแดง"); return; }
+  if (!navigator.onLine){ showMsg("warn","⚠️ ตอนนี้ไม่มีอินเทอร์เน็ต ข้อมูล<b>ยังไม่ถูกบันทึก</b> — อย่าปิดหน้านี้ รอเน็ตกลับมาแล้วกดบันทึกอีกครั้ง"); return; }
+  if (!SCRIPT_URL){ showMsg("error","ยังไม่ได้ตั้งค่า SCRIPT_URL ในไฟล์ index.html (ดูวิธีใน README.md)"); return; }
+
+  sending=true; saveBtn.disabled=true; saveBtn.textContent="กำลังบันทึก…";
+  const data=payload();
+  try{
+    const ctrl=new AbortController(); const t=setTimeout(()=>ctrl.abort(),TIMEOUT_MS);
+    // ส่งเป็น text/plain เพื่อไม่ให้เบราว์เซอร์ทำ CORS preflight (Apps Script ไม่รองรับ)
+    const res=await fetch(SCRIPT_URL,{method:"POST",body:JSON.stringify(data),signal:ctrl.signal});
+    clearTimeout(t);
+    const out=await res.json();
+    if(!out.ok) throw new Error(out.error||"server");
+    dirty=false; pendingId=null;
+    showMsg("ok",`✅ บันทึกแล้ว: ${escapeHtml(data.fullName)} (ผู้ใหญ่ ${data.adult} / เด็ก ${data.child}) เลขที่ ${escapeHtml(out.ref||"-")}`);
+    form.reset(); resetDefaults();
+  }catch(err){
+    const offline=!navigator.onLine || err.name==="AbortError" || err instanceof TypeError;
+    showMsg(offline?"warn":"error", offline
+      ? "⚠️ ส่งข้อมูลไม่สำเร็จ (อินเทอร์เน็ตช้าหรือหลุด) ข้อมูล<b>ยังไม่ถูกบันทึก</b> — ข้อมูลที่กรอกยังอยู่ กรุณากดบันทึกอีกครั้ง"
+      : "❌ ระบบบันทึกไม่สำเร็จ ("+escapeHtml(err.message)+") กรุณาลองใหม่ หรือกด “คัดลอกข้อมูลที่กรอก” แล้วส่งให้หัวหน้า");
+  }finally{
+    sending=false; saveBtn.disabled=false; saveBtn.textContent="บันทึกข้อมูล";
+  }
+});
+
+/* ---------- คัดลอก (สำรองกรณีระบบใช้ไม่ได้) ---------- */
+$("copyBtn").addEventListener("click", async ()=>{
+  const d=payload();
+  const text=`Totem Kingdom\nบันทึกเมื่อ: ${stampText(new Date(d.recordedAt))}\nวันที่: ${d.visitDate}\nรอบเข้า: ${d.timeIn||"-"}  ${d.package==="ALLDAY"?"All day":d.package==="2H"?"2 ชั่วโมง":"-"}  เวลาออก: ${d.timeOut||"-"}\nผู้ใหญ่: ${d.adult}  เด็ก: ${d.child}\nชื่อ: ${d.fullName}\nโทร: ${d.phone}`;
+  try{ await navigator.clipboard.writeText(text); showMsg("ok","คัดลอกแล้ว"); }
+  catch{ showMsg("error","คัดลอกไม่ได้ในเบราว์เซอร์นี้"); }
+});
+
+function escapeHtml(s){ return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+
+resetDefaults(); updateOnline();
+</script>
+</body>
+</html>
