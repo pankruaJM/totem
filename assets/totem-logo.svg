@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 64" role="img" aria-label="Totem Kingdom">
+  <!-- Placeholder wordmark: replace with the official Totem Kingdom logo file (keep the same filename) -->
+  <g transform="translate(6 4)">
+    <rect x="8" y="0" width="28" height="18" rx="4" fill="#2f8f5b"/>
+    <circle cx="16" cy="9" r="3" fill="#fff"/><circle cx="28" cy="9" r="3" fill="#fff"/>
+    <rect x="8" y="20" width="28" height="18" rx="4" fill="#e8a33d"/>
+    <path d="M14 30h16" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
+    <rect x="8" y="40" width="28" height="16" rx="4" fill="#c4452f"/>
+    <path d="M0 22l8 4v6l-8-2zM44 22l-8 4v6l8-2z" fill="#2f8f5b"/>
+  </g>
+  <text x="58" y="30" font-family="'Noto Sans Thai','Segoe UI',Arial,sans-serif" font-size="21" font-weight="800" fill="#2b2b2b" letter-spacing="1">TOTEM</text>
+  <text x="58" y="52" font-family="'Noto Sans Thai','Segoe UI',Arial,sans-serif" font-size="15" font-weight="700" fill="#2f8f5b" letter-spacing="3.2">KINGDOM</text>
+</svg>

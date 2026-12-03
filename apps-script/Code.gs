@@ -1,0 +1,165 @@
+/**
+ * Totem Kingdom – รับข้อมูลจากฟอร์ม, เก็บลง Google Sheet, ส่งสรุปทางอีเมลทุกวัน 20:00 น.
+ * วิธีติดตั้ง: ดู README.md
+ */
+
+const CONFIG = {
+  RECIPIENTS: 'Pankrua Wilawan <pankrua.wi@jaymartinsurance.co.th>', // เพิ่มหลายคนคั่นด้วย ,
+  SHEET_NAME: 'Records',
+  TIMEZONE: 'Asia/Bangkok',
+  REPORT_HOUR: 20,
+};
+
+const HEADERS = [
+  'เลขที่', 'เวลาบันทึก', 'วันที่เข้าใช้', 'เวลาเข้า', 'เวลาออก',
+  'ผู้ใหญ่', 'เด็ก', 'รวม', 'ชื่อ-นามสกุล', 'เบอร์โทร', 'ยินยอม PDPA', 'clientId', 'ระยะเวลา',
+];
+
+// รอบเวลา: 10:00–19:00 (10 รอบ) ปิด 20:00
+const OPEN_HOUR = 10, ROUNDS = 10, CLOSE_HOUR = 20;
+const PACKAGES = { '2H': '2 ชั่วโมง', 'ALLDAY': 'All day' };
+function hm_(h) { return String(h).padStart(2, '0') + ':00'; }
+function calcOut_(timeIn, pkg) {
+  return pkg === 'ALLDAY' ? hm_(CLOSE_HOUR) : hm_(Math.min(parseInt(timeIn, 10) + 2, CLOSE_HOUR));
+}
+
+/* ---------------- รับข้อมูลจากฟอร์ม ---------------- */
+function doPost(e) {
+  const lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(10000);
+    const d = JSON.parse(e.postData.contents);
+    const err = validate_(d);
+    if (err) return json_({ ok: false, error: err });
+
+    const sheet = getSheet_();
+
+    // กันบันทึกซ้ำ ถ้าพนักงานกดซ้ำตอนเน็ตช้า (clientId เดิม)
+    const last = sheet.getLastRow();
+    if (last > 1) {
+      const n = Math.min(200, last - 1);
+      const ids = sheet.getRange(last - n + 1, 12, n, 1).getValues().flat();
+      const i = ids.indexOf(d.clientId);
+      if (i !== -1) {
+        const ref = sheet.getRange(last - n + 1 + i, 1).getValue();
+        return json_({ ok: true, ref: ref, duplicate: true });
+      }
+    }
+
+    const now = new Date();
+    const ref = 'TK' + Utilities.formatDate(now, CONFIG.TIMEZONE, 'yyMMdd') + '-' + String(last).padStart(4, '0');
+    // เวลาบันทึก = เวลาของ server (เชื่อถือได้กว่าเครื่องพนักงาน); เวลาออกคำนวณที่นี่ ไม่เชื่อค่าจากหน้าเว็บ
+    sheet.appendRow([
+      ref, now, d.visitDate, "'" + d.timeIn, "'" + calcOut_(d.timeIn, d.package),
+      d.adult, d.child, d.adult + d.child,
+      clean_(d.fullName), "'" + d.phone, 'ยินยอม', d.clientId, PACKAGES[d.package],
+    ]);
+    return json_({ ok: true, ref: ref });
+  } catch (ex) {
+    return json_({ ok: false, error: 'บันทึกไม่สำเร็จ: ' + ex.message });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function doGet() {
+  return json_({ ok: true, service: 'totem-kingdom-form' });
+}
+
+/* ---------------- ส่งสรุปรายวัน (ตัวตั้งเวลาเรียก) ---------------- */
+function sendDailyReport() {
+  const tz = CONFIG.TIMEZONE;
+  const todayStr = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
+  const sheet = getSheet_();
+  const values = sheet.getDataRange().getValues();
+  const rows = values.slice(1).filter(r => r[1] instanceof Date &&
+    Utilities.formatDate(r[1], tz, 'yyyy-MM-dd') === todayStr);
+
+  const adults = rows.reduce((s, r) => s + Number(r[5] || 0), 0);
+  const children = rows.reduce((s, r) => s + Number(r[6] || 0), 0);
+  const subject = `[Totem Kingdom] สรุปผู้เข้าใช้บริการ ${todayStr} – ${rows.length} รายการ (${adults + children} คน)`;
+
+  let body = `สรุปข้อมูลผู้เข้าใช้บริการ Totem Kingdom ประจำวันที่ ${todayStr}\n\n` +
+    `จำนวนรายการ: ${rows.length}\nผู้ใหญ่: ${adults} คน\nเด็ก: ${children} คน\nรวม: ${adults + children} คน\n\n`;
+
+  const options = { name: 'Totem Kingdom Form' };
+  if (rows.length) {
+    const outHeaders = ['เลขที่', 'เวลาบันทึก', 'วันที่เข้าใช้', 'รอบเวลาเข้า', 'ระยะเวลา', 'เวลาออก',
+      'ผู้ใหญ่', 'เด็ก', 'รวม', 'ชื่อ-นามสกุล', 'เบอร์โทร', 'ยินยอม PDPA'];
+    const csvRows = [outHeaders].concat(rows.map(r => [
+      r[0], Utilities.formatDate(r[1], tz, 'yyyy-MM-dd HH:mm:ss'),
+      fmtDate_(r[2], tz), fmtTime_(r[3], tz), r[12] || '', fmtTime_(r[4], tz),
+      r[5], r[6], r[7], r[8], String(r[9]), r[10],
+    ]));
+    const csv = '﻿' + csvRows.map(r => r.map(csvCell_).join(',')).join('\r\n'); // BOM ให้ Excel อ่านภาษาไทยได้
+    options.attachments = [Utilities.newBlob(csv, 'text/csv', `totem-kingdom-${todayStr}.csv`)];
+    body += 'รายละเอียดอยู่ในไฟล์แนบ (เปิดด้วย Excel ได้)\n';
+  } else {
+    body += 'วันนี้ไม่มีการบันทึกข้อมูล\n';
+  }
+  body += '\nข้อมูลในอีเมลนี้เป็นข้อมูลส่วนบุคคล โปรดอย่าส่งต่อ';
+
+  MailApp.sendEmail(CONFIG.RECIPIENTS, subject, body, options);
+}
+
+/* ---------------- รันครั้งเดียวตอนติดตั้ง ---------------- */
+function setupDailyTrigger() {
+  ScriptApp.getProjectTriggers()
+    .filter(t => t.getHandlerFunction() === 'sendDailyReport')
+    .forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('sendDailyReport')
+    .timeBased().everyDays(1).atHour(CONFIG.REPORT_HOUR).nearMinute(0)
+    .inTimezone(CONFIG.TIMEZONE).create();
+  getSheet_();
+  Logger.log('ตั้งเวลาส่งอีเมลทุกวัน %s:00 น. (%s) เรียบร้อย', CONFIG.REPORT_HOUR, CONFIG.TIMEZONE);
+}
+
+/* ---------------- helpers ---------------- */
+function getSheet_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(CONFIG.SHEET_NAME);
+  if (!sh) {
+    sh = ss.insertSheet(CONFIG.SHEET_NAME);
+    sh.appendRow(HEADERS);
+    sh.setFrozenRows(1);
+    sh.getRange(1, 1, 1, HEADERS.length).setFontWeight('bold');
+  } else if (sh.getLastColumn() < HEADERS.length) {
+    // ชีตเดิมที่สร้างก่อนมีคอลัมน์ "ระยะเวลา" — เติมหัวคอลัมน์ให้ครบ
+    sh.getRange(1, 1, 1, HEADERS.length).setValues([HEADERS]).setFontWeight('bold');
+  }
+  return sh;
+}
+
+function validate_(d) {
+  if (!d || typeof d !== 'object') return 'ข้อมูลไม่ถูกต้อง';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d.visitDate || '')) return 'วันที่ไม่ถูกต้อง';
+  const rounds = Array.from({ length: ROUNDS }, (_, i) => hm_(OPEN_HOUR + i));
+  if (rounds.indexOf(d.timeIn) === -1) return 'รอบเวลาเข้าไม่ถูกต้อง';
+  if (!PACKAGES[d.package]) return 'กรุณาเลือก 2 ชั่วโมง หรือ All day';
+  const a = Number(d.adult), c = Number(d.child);
+  if (!Number.isInteger(a) || !Number.isInteger(c) || a < 0 || c < 0 || a > 50 || c > 50 || a + c < 1) return 'จำนวนตั๋วไม่ถูกต้อง';
+  if (!d.fullName || String(d.fullName).trim().length < 3 || String(d.fullName).length > 120) return 'ชื่อไม่ถูกต้อง';
+  if (!/^0\d{8,9}$/.test(d.phone || '')) return 'เบอร์โทรไม่ถูกต้อง';
+  if (d.consent !== true) return 'ยังไม่ได้รับความยินยอม';
+  if (!d.clientId) return 'ข้อมูลไม่ครบ';
+  return '';
+}
+
+// กันสูตร Excel/Sheets injection (=, +, -, @)
+function clean_(s) {
+  s = String(s).trim();
+  return /^[=+\-@]/.test(s) ? "'" + s : s;
+}
+
+function csvCell_(v) {
+  let s = String(v == null ? '' : v);
+  if (/^[=+\-@]/.test(s)) s = "'" + s;
+  return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+
+function fmtDate_(v, tz) { return v instanceof Date ? Utilities.formatDate(v, tz, 'yyyy-MM-dd') : String(v || ''); }
+function fmtTime_(v, tz) { return v instanceof Date ? Utilities.formatDate(v, tz, 'HH:mm') : String(v || ''); }
+
+function json_(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
