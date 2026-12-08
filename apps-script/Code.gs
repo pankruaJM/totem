@@ -12,8 +12,56 @@ const CONFIG = {
 
 const HEADERS = [
   'เลขที่', 'เวลาบันทึก', 'วันที่เข้าใช้', 'เวลาเข้า', 'เวลาออก',
-  'ผู้ใหญ่', 'เด็ก', 'รวม', 'ชื่อ-นามสกุล', 'เบอร์โทร', 'ยินยอม PDPA', 'clientId', 'ระยะเวลา', 'ผู้สูงอายุ', 'วันหยุดนักขัตฤกษ์',
+  'ผู้ใหญ่', 'เด็ก', 'รวม', 'ชื่อ-นามสกุล', 'เบอร์โทร', 'ยินยอม PDPA', 'clientId', 'ระยะเวลา', 'ผู้สูงอายุ', 'วันหยุดนักขัตฤกษ์', 'เลขตั๋ว',
 ];
+
+/* ---------------- ตั๋วรายคน: 1 คน = 1 เลขตั๋ว (เลขที่การจอง-ลำดับ) ---------------- */
+const TICKET_SHEET = 'Tickets';
+const TICKET_HEADERS = ['เลขตั๋ว', 'เลขที่การจอง', 'ลำดับ', 'ประเภท', 'วันที่เข้าใช้', 'รอบเวลาเข้า', 'เวลาออก',
+  'ระยะเวลา', 'ชื่อผู้ติดต่อ', 'เบอร์โทร', 'เวลาบันทึก'];
+
+// ลำดับตั๋ว: ผู้ใหญ่ → เด็ก → ผู้สูงอายุ
+function ticketTypes_(a, c, s) {
+  return [].concat(Array(a).fill('ผู้ใหญ่'), Array(c).fill('เด็ก'), Array(s).fill('ผู้สูงอายุ'));
+}
+function ticketRange_(ref, n) {
+  return n > 1 ? ref + '-1 ถึง ' + ref + '-' + n : ref + '-1';
+}
+// info: { ref, recordedAt, visitDate, timeIn, timeOut, pkg, name, phone, a, c, s }
+function ticketRows_(info) {
+  return ticketTypes_(info.a, info.c, info.s).map((type, i) => [
+    info.ref + '-' + (i + 1), info.ref, i + 1, type, info.visitDate, "'" + info.timeIn, "'" + info.timeOut,
+    info.pkg, info.name, "'" + info.phone, info.recordedAt,
+  ]);
+}
+// อ่านข้อมูลจากแถวในชีต Records
+function infoFromRecord_(r) {
+  const tz = CONFIG.TIMEZONE;
+  return {
+    ref: String(r[0]), recordedAt: r[1], visitDate: fmtDate_(r[2], tz),
+    timeIn: fmtTime_(r[3], tz), timeOut: fmtTime_(r[4], tz), pkg: r[12] || '',
+    name: String(r[8]), phone: String(r[9]),
+    a: Number(r[5] || 0), c: Number(r[6] || 0), s: Number(r[13] || 0),
+  };
+}
+function ticketList_(info) {
+  return ticketTypes_(info.a, info.c, info.s).map((type, i) => ({ no: info.ref + '-' + (i + 1), type: type }));
+}
+function getTicketSheet_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(TICKET_SHEET);
+  if (!sh) {
+    sh = ss.insertSheet(TICKET_SHEET);
+    sh.getRange(1, 1, 1, TICKET_HEADERS.length).setValues([TICKET_HEADERS]).setFontWeight('bold');
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+function appendTickets_(rows) {
+  if (!rows.length) return;
+  const sh = getTicketSheet_();
+  sh.getRange(sh.getLastRow() + 1, 1, rows.length, TICKET_HEADERS.length).setValues(rows);
+}
 
 // ผู้สูงอายุ: จันทร์-ศุกร์ ฟรี (ไม่บันทึก) / เสาร์-อาทิตย์ และวันหยุดนักขัตฤกษ์ เสียค่าเข้า (บันทึก)
 // วันหยุดนักขัตฤกษ์: เจ้าหน้าที่ติ๊ก "วันนี้เป็นวันหยุดนักขัตฤกษ์" ในฟอร์มเอง (บันทึกไว้ในคอลัมน์ให้ตรวจย้อนหลังได้)
@@ -52,21 +100,30 @@ function doPost(e) {
       const ids = sheet.getRange(last - n + 1, 12, n, 1).getValues().flat();
       const i = ids.indexOf(d.clientId);
       if (i !== -1) {
-        const ref = sheet.getRange(last - n + 1 + i, 1).getValue();
-        return json_({ ok: true, ref: ref, duplicate: true });
+        const row = sheet.getRange(last - n + 1 + i, 1, 1, HEADERS.length).getValues()[0];
+        return json_({ ok: true, ref: row[0], tickets: ticketList_(infoFromRecord_(row)), duplicate: true });
       }
     }
 
     const now = new Date();
     const ref = 'TK' + Utilities.formatDate(now, CONFIG.TIMEZONE, 'yyMMdd') + '-' + String(nextSeq_(sheet)).padStart(4, '0');
     // เวลาบันทึก = เวลาของ server (เชื่อถือได้กว่าเครื่องพนักงาน); เวลาออกคำนวณที่นี่ ไม่เชื่อค่าจากหน้าเว็บ
+    const timeOut = calcOut_(d.timeIn, d.package);
+    const total = d.adult + d.child + d.senior;
     sheet.appendRow([
-      ref, now, d.visitDate, "'" + d.timeIn, "'" + calcOut_(d.timeIn, d.package),
-      d.adult, d.child, d.adult + d.child + d.senior,
+      ref, now, d.visitDate, "'" + d.timeIn, "'" + timeOut,
+      d.adult, d.child, total,
       clean_(d.fullName), "'" + d.phone, 'ยินยอม', d.clientId, PACKAGES[d.package], d.senior,
       d.holiday === true && !isWeekend_(d.visitDate) ? 'ใช่' : '',
+      ticketRange_(ref, total),
     ]);
-    return json_({ ok: true, ref: ref });
+    // ตั๋วรายคน → แท็บ Tickets
+    const info = {
+      ref: ref, recordedAt: now, visitDate: d.visitDate, timeIn: d.timeIn, timeOut: timeOut,
+      pkg: PACKAGES[d.package], name: clean_(d.fullName), phone: d.phone, a: d.adult, c: d.child, s: d.senior,
+    };
+    appendTickets_(ticketRows_(info));
+    return json_({ ok: true, ref: ref, tickets: ticketList_(info) });
   } catch (ex) {
     return json_({ ok: false, error: 'บันทึกไม่สำเร็จ: ' + ex.message });
   } finally {
@@ -99,13 +156,19 @@ function sendDailyReport() {
 
   const options = { name: 'Totem Kingdom Form' };
   if (rows.length) {
-    const outHeaders = ['เลขที่', 'เวลาบันทึก', 'วันที่เข้าใช้', 'รอบเวลาเข้า', 'ระยะเวลา', 'เวลาออก',
-      'ผู้ใหญ่', 'เด็ก', 'ผู้สูงอายุ', 'รวม', 'ชื่อ-นามสกุล', 'เบอร์โทร', 'ยินยอม PDPA', 'วันหยุดนักขัตฤกษ์'];
-    const csvRows = [outHeaders].concat(rows.map(r => [
-      r[0], Utilities.formatDate(r[1], tz, 'yyyy-MM-dd HH:mm:ss'),
-      fmtDate_(r[2], tz), fmtTime_(r[3], tz), r[12] || '', fmtTime_(r[4], tz),
-      r[5], r[6], Number(r[13] || 0), r[7], r[8], String(r[9]), r[10], r[14] || '',
+    // ไฟล์แนบ: 1 แถว = 1 คน (1 เลขตั๋ว)
+    const refs = {};
+    rows.forEach(r => { refs[String(r[0])] = r; });
+    const tk = getTicketSheet_().getDataRange().getValues().slice(1).filter(t => refs[String(t[1])]);
+    const outHeaders = ['เลขตั๋ว', 'เลขที่การจอง', 'ประเภท', 'วันที่เข้าใช้', 'รอบเวลาเข้า', 'ระยะเวลา', 'เวลาออก',
+      'ชื่อผู้ติดต่อ', 'เบอร์โทร', 'วันหยุดนักขัตฤกษ์', 'เวลาบันทึก'];
+    const csvRows = [outHeaders].concat(tk.map(t => [
+      t[0], t[1], t[3], fmtDate_(t[4], tz), fmtTime_(t[5], tz), t[7], fmtTime_(t[6], tz),
+      t[8], String(t[9]), refs[String(t[1])][14] || '',
+      t[10] instanceof Date ? Utilities.formatDate(t[10], tz, 'yyyy-MM-dd HH:mm:ss') : t[10],
     ]));
+    body += `จำนวนตั๋ว (รายคน): ${tk.length} ใบ
+`;
     const csv = '﻿' + csvRows.map(r => r.map(csvCell_).join(',')).join('\r\n'); // BOM ให้ Excel อ่านภาษาไทยได้
     options.attachments = [Utilities.newBlob(csv, 'text/csv', `totem-kingdom-${todayStr}.csv`)];
     body += 'รายละเอียดอยู่ในไฟล์แนบ (เปิดด้วย Excel ได้)\n';
@@ -126,7 +189,27 @@ function setupDailyTrigger() {
     .timeBased().everyDays(1).atHour(CONFIG.REPORT_HOUR).nearMinute(0)
     .inTimezone(CONFIG.TIMEZONE).create();
   getSheet_();
+  getTicketSheet_();
   Logger.log('ตั้งเวลาส่งอีเมลทุกวัน %s:00 น. (%s) เรียบร้อย', CONFIG.REPORT_HOUR, CONFIG.TIMEZONE);
+}
+
+/* ---------------- รันครั้งเดียว: สร้างตั๋วรายคนให้การจองเก่าที่ยังไม่มีตั๋ว ---------------- */
+function backfillTickets() {
+  const sheet = getSheet_();
+  const values = sheet.getDataRange().getValues();
+  const tsh = getTicketSheet_();
+  const have = {};
+  tsh.getDataRange().getValues().slice(1).forEach(t => { have[String(t[1])] = true; });
+  let bookings = 0, tickets = 0;
+  values.slice(1).forEach((r, i) => {
+    if (!r[0] || have[String(r[0])]) return;
+    const info = infoFromRecord_(r);
+    const rows = ticketRows_(info);
+    appendTickets_(rows);
+    sheet.getRange(i + 2, HEADERS.length).setValue(ticketRange_(info.ref, rows.length));
+    bookings++; tickets += rows.length;
+  });
+  Logger.log('สร้างตั๋วให้การจองเก่า %s รายการ รวม %s ใบ', bookings, tickets);
 }
 
 /* ---------------- helpers ---------------- */
