@@ -139,6 +139,8 @@ function doGet() {
 function sendDailyReport() {
   const tz = CONFIG.TIMEZONE;
   const todayStr = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
+  // สร้างเลขตั๋วให้การจองที่ยังไม่มีตั๋ว (เช่น บันทึกก่อนอัปเดตโค้ด) เพื่อให้ไฟล์แนบครบทุกคน
+  backfillTickets();
   const sheet = getSheet_();
   const values = sheet.getDataRange().getValues();
   const rows = values.slice(1).filter(r => r[1] instanceof Date &&
