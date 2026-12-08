@@ -120,8 +120,9 @@
       <label>เวลาบันทึก (อัตโนมัติ)</label>
       <div class="stamp" id="stamp">–</div>
 
-      <label for="visitDate" class="req">วันที่เข้าใช้บริการ</label>
-      <input type="date" id="visitDate" name="visitDate" required>
+      <label>วันที่เข้าใช้บริการ (วันนี้)</label>
+      <div class="stamp" id="visitDateText">–</div>
+      <input type="hidden" id="visitDate" name="visitDate">
 
       <label for="timeIn" class="req">รอบเวลาเข้า</label>
       <select id="timeIn" name="timeIn" required></select>
@@ -234,12 +235,23 @@ document.querySelectorAll('input[name=package]').forEach(r=>r.addEventListener("
 
 /* ---------- เวลาบันทึกอัตโนมัติ ---------- */
 function stampText(d){ return d.toLocaleString("th-TH",{dateStyle:"medium",timeStyle:"medium"}); }
-function tick(){ $("stamp").textContent = stampText(new Date()); }
+function visitDateText(dateStr){
+  const [y,m,d]=dateStr.split("-").map(Number);
+  return new Date(y,m-1,d).toLocaleDateString("th-TH",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
+}
+function tick(){
+  $("stamp").textContent = stampText(new Date());
+  // วันที่เข้าใช้บริการล็อกเป็นวันนี้เสมอ (ถ้าเปิดหน้าค้างข้ามคืน จะเปลี่ยนเป็นวันใหม่เอง)
+  if($("visitDate").value!==today()){
+    $("visitDate").value=today(); $("visitDateText").textContent=visitDateText(today());
+    if(typeof restoreHoliday==="function"){ restoreHoliday(); updateSenior(); }
+  }
+}
 setInterval(tick,1000);
 
 function defaultRound(){ const h=new Date().getHours(); return (h>=OPEN_HOUR && h<OPEN_HOUR+ROUNDS) ? hm(h) : ""; }
 function resetDefaults(){
-  $("visitDate").value=today(); $("timeIn").value=defaultRound();
+  $("visitDate").value=today(); $("visitDateText").textContent=visitDateText(today()); $("timeIn").value=defaultRound();
   document.querySelectorAll('input[name=package]').forEach(r=>r.checked=false);
   $("adult").value=1; $("child").value=0; $("senior").value=0; restoreHoliday(); updateSenior(); updateOut(); tick();
 }

@@ -162,6 +162,8 @@ function getSheet_() {
 function validate_(d) {
   if (!d || typeof d !== 'object') return 'ข้อมูลไม่ถูกต้อง';
   if (!/^\d{4}-\d{2}-\d{2}$/.test(d.visitDate || '')) return 'วันที่ไม่ถูกต้อง';
+  // บันทึกได้เฉพาะวันนี้ (เวลาไทย)
+  if (d.visitDate !== Utilities.formatDate(new Date(), CONFIG.TIMEZONE, 'yyyy-MM-dd')) return 'บันทึกได้เฉพาะวันนี้เท่านั้น กรุณารีเฟรชหน้า';
   const rounds = Array.from({ length: ROUNDS }, (_, i) => hm_(OPEN_HOUR + i));
   if (rounds.indexOf(d.timeIn) === -1) return 'รอบเวลาเข้าไม่ถูกต้อง';
   if (!PACKAGES[d.package]) return 'กรุณาเลือก 2 ชั่วโมง หรือ All day';
